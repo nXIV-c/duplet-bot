@@ -1,6 +1,7 @@
 """Telegram layer of the coin bot. Game logic is in coin.py, texts are in texts_ru.py."""
 
 import hashlib
+import html
 import logging
 import os
 import random
@@ -117,15 +118,18 @@ def handle_cookie(call):
     user_id = call.from_user.id
     day = today()
     if last_fortune_day.get(user_id) == day:
-        text = texts_ru.DAILY_LIMIT
+        text = html.escape(texts_ru.DAILY_LIMIT, quote=False)
     else:
         last_fortune_day[user_id] = day
-        text = "🥠 " + fortune_for(user_id, day)
+        fortune = html.escape(fortune_for(user_id, day), quote=False)
+        # <tg-spoiler> hides the text until the user taps it.
+        text = "🥠 <tg-spoiler>" + fortune + "</tg-spoiler>"
     # A new message, so the fortune stays in the chat and is not overwritten.
     sent = bot.send_message(chat_id, texts_ru.COOKIE_OPENING)
     time.sleep(1)
-    bot.edit_message_text(text, chat_id, sent.message_id, reply_markup=main_keyboard())
-
+    bot.edit_message_text(
+        text, chat_id, sent.message_id, parse_mode="HTML", reply_markup=main_keyboard()
+    )
 
 def setup_commands():
     """Fill the command menu next to the input field (not critical if it fails)."""
