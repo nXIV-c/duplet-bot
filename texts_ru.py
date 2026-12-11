@@ -28,3 +28,6 @@ FORTUNES = [
 ]
 BUTTON_COIN = "🪙 Подбросить"
 FLIPPING = "Монета в воздухе…"
+
+BUTTON_COOKIE = "🥠 Печенье"
+COOKIE_OPENING = "Печенье хрустит…"
