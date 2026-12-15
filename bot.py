@@ -5,7 +5,10 @@ import html
 import logging
 import os
 import random
+import sys
+import threading
 import time
+import traceback
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -25,6 +28,50 @@ if not BOT_TOKEN:
     raise SystemExit("BOT_TOKEN is missing. Put it in the .env file.")
 
 
+class SafeFormatter(logging.Formatter):
+    """Replace the bot token with *** in every log line, including tracebacks."""
+
+    def format(self, record):
+        return super().format(record).replace(BOT_TOKEN, "***")
+
+
+def hide_token_in_logs():
+    """Install the safe formatter on the root logger and on the TeleBot logger.
+
+    TeleBot has its own logger with its own handler. Without this, network
+    error messages (which contain the request URL with the token) would be
+    printed unmasked.
+    """
+    formatter = SafeFormatter("%(asctime)s %(levelname)s %(message)s")
+    telebot_logger = logging.getLogger("TeleBot")
+    if telebot_logger.handlers:
+        telebot_logger.propagate = False  # do not print every error twice
+    for logger in (logging.getLogger(), telebot_logger):
+        for log_handler in logger.handlers:
+            log_handler.setFormatter(formatter)
+
+
+hide_token_in_logs()
+
+def safe_excepthook(exc_type, exc_value, exc_traceback):
+    """Print uncaught exceptions with the bot token replaced by ***.
+
+    Python prints these itself, outside the logging system, and the text of a
+    network error contains the request URL with the token.
+    """
+    report = "".join(traceback.format_exception(exc_type, exc_value, exc_traceback))
+    sys.stderr.write(report.replace(BOT_TOKEN, "***"))
+
+
+def safe_thread_excepthook(args):
+    """Same as safe_excepthook, but for errors inside worker threads."""
+    safe_excepthook(args.exc_type, args.exc_value, args.exc_traceback)
+
+
+sys.excepthook = safe_excepthook
+threading.excepthook = safe_thread_excepthook
+
+
 def parse_allowed_ids(raw):
     """Turn '123, 456' into {123, 456}. Empty parts are ignored."""
     return {int(part) for part in raw.split(",") if part.strip()}
@@ -40,6 +87,9 @@ if not ALLOWED_USER_IDS:
 api_url = os.getenv("TELEGRAM_API_URL")
 if api_url:
     apihelper.API_URL = api_url
+
+# Be patient with an unstable route to Telegram (the default is much shorter).
+apihelper.CONNECT_TIMEOUT = 10
 
 # A new "day" for the fortune starts at midnight in this time zone.
 DAY_TIMEZONE = ZoneInfo("Europe/Moscow")
@@ -117,10 +167,10 @@ def handle_cookie(call):
     chat_id = call.message.chat.id
     user_id = call.from_user.id
     day = today()
-    if last_fortune_day.get(user_id) == day:
+    already_had = last_fortune_day.get(user_id) == day
+    if already_had:
         text = html.escape(texts_ru.DAILY_LIMIT, quote=False)
     else:
-        last_fortune_day[user_id] = day
         fortune = html.escape(fortune_for(user_id, day), quote=False)
         # <tg-spoiler> hides the text until the user taps it.
         text = "🥠 <tg-spoiler>" + fortune + "</tg-spoiler>"
@@ -130,6 +180,10 @@ def handle_cookie(call):
     bot.edit_message_text(
         text, chat_id, sent.message_id, parse_mode="HTML", reply_markup=main_keyboard()
     )
+    # Mark the fortune as given only after the user actually received it.
+    if not already_had:
+        last_fortune_day[user_id] = day
+
 
 def setup_commands():
     """Fill the command menu next to the input field (not critical if it fails)."""
