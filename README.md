@@ -60,3 +60,8 @@ python3 bot.py
 - The start of a new day is calculated in the `Europe/Moscow` time zone (see `DAY_TIMEZONE` in `bot.py`).
 - The bot uses long polling, so it must keep running to answer.
 - Automated tests are not written yet.
+
+## Security notes
+
+- [Incident: bot token leaking through network error messages](https://github.com/nXIV-c/security-journal/blob/main/incident-bot-token-in-error-logs.md)
+
